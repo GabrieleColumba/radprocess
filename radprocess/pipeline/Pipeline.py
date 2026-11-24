@@ -613,10 +613,10 @@ class Pipeline:
         rto_style=None,
         rto_single=None,
         subbox=False,
+        dustkappa_files=None,
     ):
         """
-        Convert POLARIS opacities to RADMC-3D format and write all
-        remaining RADMC-3D input files (Step 5).
+        Prepare RADMC-3D input files using POLARIS or existing dust opacities.
 
         Parameters default to values in configparams.radmc3d when not
         explicitly provided.
@@ -625,8 +625,11 @@ class Pipeline:
         ----------
         polaris_data_dir : str or Path or None
             Path to the POLARIS data/ directory. If None, auto-detected.
+        dustkappa_files : path or ordered list of paths or None
+            Existing RADMC-3D dustkappa_<species>.inp files, in the same order
+            as the density species. If set, do not provide polaris_data_dir.
         n_dust : int or None
-            Number of dust species. If None, auto-detected from POLARIS output.
+            Number of dust species. If None, inferred from the opacity source.
         wave_min, wave_max : float or None
             Wavelength range in microns.
         n_wavelengths : int or None
@@ -640,9 +643,8 @@ class Pipeline:
         subbox : bool
             If True, after writing the shared files to the main radmc3d/
             directory, distribute them (dustkappa_*.inp, dustopac.inp,
-            wavelength_micron.inp, radmc3d.inp) to all subbox folders
-            in radmc3d/subboxes/. stars.inp is NOT overwritten since
-            each subbox has its own star (written by convert_subboxes).
+            wavelength_micron.inp) to all subbox folders in
+            radmc3d/subboxes/, and write per-sink stars.inp and radmc3d.inp.
 
         Returns
         -------
@@ -651,6 +653,7 @@ class Pipeline:
         """
         from radprocess.radmc3d.prepare import (
             prepare_radmc3d_inputs, write_radmc3d_control,
+            validate_dust_density_species,
         )
         import shutil
 
@@ -683,7 +686,26 @@ class Pipeline:
         if rto_single is None:
             rto_single = rc.rto_single
 
-        if polaris_data_dir is None:
+        if dustkappa_files is not None:
+            
+            if polaris_data_dir is not None:
+                raise ValueError("Specify either dustkappa_files or polaris_data_dir, not both.")
+            if isinstance(dustkappa_files, (str, os.PathLike)):
+                dustkappa_files = [dustkappa_files]
+            elif not isinstance(dustkappa_files, (list, tuple)):
+                raise TypeError("dustkappa_files must be a path or an ordered list or tuple of paths.")
+
+            if subbox:
+                subbox_base = radmc_dir / "subboxes"
+                sink_dirs = sorted(d for d in subbox_base.iterdir()
+                                   if d.is_dir() and d.name.startswith("sink_"))
+                if not sink_dirs:
+                    raise RuntimeError(f"No RADMC-3D subboxes found in {subbox_base}.")
+                for sink_dir in sink_dirs:
+                    validate_dust_density_species(sink_dir / "dust_density.inp", len(dustkappa_files))
+            else:
+                validate_dust_density_species(radmc_dir / "dust_density.inp", len(dustkappa_files))
+        elif polaris_data_dir is None:
             polaris_data_dir = self.polaris_outputs_dir / "data"
             if not polaris_data_dir.exists():
                 raise FileNotFoundError(
@@ -708,6 +730,7 @@ class Pipeline:
             modified_random_walk=modified_random_walk,
             rto_style=rto_style,
             rto_single=rto_single,
+            dustkappa_files=dustkappa_files,
         )
 
         # Distribute shared files to subbox folders
@@ -722,7 +745,8 @@ class Pipeline:
             # Collect shared files (everything except stars.inp,
             # amr_grid.inp, dust_density.inp which are per-sink)
             shared_files = (
-                list(radmc_dir.glob("dustkappa_*.inp"))
+                ([radmc_dir / Path(path).name for path in dustkappa_files]
+                 if dustkappa_files is not None else list(radmc_dir.glob("dustkappa_*.inp")))
                 + [radmc_dir / "dustopac.inp",
                    radmc_dir / "wavelength_micron.inp",
                    radmc_dir / "radmc3d.inp"]

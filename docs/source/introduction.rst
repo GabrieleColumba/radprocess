@@ -52,10 +52,11 @@ The full pipeline consists of eight steps:
 
 4. **Run POLARIS opacity** -- Execute POLARIS with a single photon package
    to generate wavelength-dependent dust opacity tables
-   (``dust_mixture_*.dat``) for each size bin.
+   (``dust_mixture_*.dat``) for each size bin. Skip this step when supplying
+   existing RADMC-3D ``dustkappa_*.inp`` tables.
 
-5. **Prepare RADMC-3D inputs** -- Convert the POLARIS opacity tables to
-   RADMC-3D format (``dustkappa_*.inp``) and write the remaining input files
+5. **Prepare RADMC-3D inputs** -- Convert the POLARIS opacity tables or use
+   supplied RADMC-3D opacity files, and write the remaining input files
    (``dustopac.inp``, ``wavelength_micron.inp``, ``radmc3d.inp``).
 
 6. **Run RADMC-3D mctherm** -- Execute the RADMC-3D Monte Carlo thermal
@@ -64,11 +65,12 @@ The full pipeline consists of eight steps:
 
 7. **Merge temperature** -- Inject the RADMC-3D dust temperatures back into
    the POLARIS grid, producing a merged grid (``grid_temp.radmc3d.dat``) that
-   is physically consistent with the RADMC-3D thermal solution.
+   is physically consistent with the RADMC-3D thermal solution. Skip this step
+   for RADMC-3D imaging.
 
 8. **Render images** -- Run POLARIS ``CMD_DUST_EMISSION`` on the merged grid
    to produce synthetic dust continuum images at user-specified wavelengths
-   and viewing angles.
+   and viewing angles, or use RADMC-3D to image its thermal solution directly.
 
 Each step can be run independently. The user does not need to start from scratch at each session.
 There also exist additional actions (e.g. rending images with RADMC3D, post-processing inside a subbox of the AMR grid, etc.)

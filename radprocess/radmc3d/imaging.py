@@ -2,6 +2,7 @@
 
 import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -26,8 +27,7 @@ def image_to_fits( image_path, distance_pc, coord, fits_path=None, wavelength_in
     from radmc3dPy import image as radmc_image
 
     image_path = Path(image_path)
-    if not image_path.is_file():
-        raise FileNotFoundError(f"RADMC-3D image not found: {image_path}")
+    
     if not np.isfinite(distance_pc) or distance_pc <= 0:
         raise ValueError("distance_pc must be positive and finite.")
     position = SkyCoord(coord, frame="icrs")
@@ -60,7 +60,7 @@ def image_to_fits( image_path, distance_pc, coord, fits_path=None, wavelength_in
         fname=str(fits_path), dpc=distance_pc, coord="00h00m00s +00d00m00s",
         stokes="I", ifreq=wavelength_index, fitsheadkeys=header,
     )
-
+    print( f"Wrote FITS image: {fits_path} (Stokes I)")
     return fits_path
 
 
@@ -173,13 +173,27 @@ def render_images( radmc_dir, image_output_dir, npix, wavelengths_mm, views,
             if secondorder == True:
                 command += ["secondorder"]
             
-            result = subprocess.run(command, cwd=work, stdout=subprocess.PIPE,
-                                    stderr=subprocess.STDOUT, text=True, encoding="utf-8")
+            log_path = view_output / "render.log"
+            print(f"\nRendering '{name}' ({label}); log: {log_path}", flush=True)
+            has_error = False
             
-            (view_output / "render.log").write_text(result.stdout, encoding="utf-8")
-            
-            if result.returncode != 0 or "ERROR" in result.stdout or "ABORTED" in result.stdout:
-                raise RuntimeError(f"RADMC-3D imaging failed for {name}; see {view_output / 'render.log'}.")
+            with log_path.open("w", encoding="utf-8") as log_file:      # print the output of the command to the log file and to stdout
+                with subprocess.Popen(
+                    command, cwd=work, stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                ) as process:
+                    assert process.stdout is not None
+                    for line in process.stdout:
+                        sys.stdout.write(line)
+                        sys.stdout.flush()
+                        log_file.write(line)
+                        log_file.flush()
+                        if "ERROR" in line or "ABORTED" in line:
+                            has_error = True
+                    returncode = process.wait()
+
+            if returncode != 0 or has_error:
+                raise RuntimeError(f"RADMC-3D imaging failed for {name}; see {log_path}.")
             
             outputs = [work / filename for filename in ("image.out", "image.bout")
                        if (work / filename).is_file()]

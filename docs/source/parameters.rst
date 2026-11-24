@@ -464,10 +464,15 @@ the ``cfg.radmc3d`` fields above.
      - str/Path or None
      - ``None``
      - Path to the POLARIS ``data/`` directory. If None, auto-detected.
+   * - ``dustkappa_files``
+     - path / ordered list of paths / None
+     - ``None``
+     - Existing ``dustkappa_<species>.inp`` files in dust-density species order.
+       Bypasses POLARIS opacity conversion; cannot be combined with ``polaris_data_dir``.
    * - ``n_dust``
      - int or None
      - ``None``
-     - Number of dust species. If None, auto-detected from the POLARIS output.
+     - Number of dust species. If None, inferred from the selected opacity source.
    * - ``wave_min``
      - float or None
      - ``None``

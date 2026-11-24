@@ -190,6 +190,26 @@ for ``radmc3d.inp`` can be adjusted through the configuration:
     pipe.configparams.radmc3d.scattering_mode = 1
     pipe.configparams.radmc3d.modified_random_walk = 1
 
+If you already have RADMC-3D ``dustkappa_<species>.inp`` files, you can skip
+the POLARIS grid and opacity steps and provide those files directly:
+
+.. code-block:: python
+
+    pipe.prepare_radmc3d_inputs(
+        dustkappa_files=["/data/opacities/dustkappa_silicate.inp"],
+        subbox=True,  # omit for the full cloud
+    )
+
+For multiple dust species, supply one file per species in the same order as
+the density data. The pipeline checks the species count, copies the files,
+and writes ``dustopac.inp`` in that order. Existing files in the output
+directory are reused if identical; a different file with the same name causes
+an error rather than being overwritten. Ensure the opacity units, wavelength
+coverage and scattering properties are appropriate for the model. This
+option accepts ``dustkappa_*.inp`` tables, not scattering-matrix files.
+The usual stellar, wavelength and control files are still prepared; with
+``subbox=True`` they are distributed to the subboxes as before.
+
 
 Step 6: Run RADMC-3D mctherm
 -----------------------------
@@ -288,7 +308,8 @@ directories (nested by sink for a list or ``"all"``).
 
 Each directory under ``radmc3d/images/`` contains a native RADMC-3D
 ``image.out`` (or ``image.bout``) with all requested wavelengths and a
-``render.log``. These are specific-intensity images, not POLARIS FITS files;
+``render.log``. RADMC-3D output is streamed to the terminal and the log as it
+is produced, subject to buffering by RADMC-3D itself. These are specific-intensity images, not POLARIS FITS files;
 distance-dependent flux conversion and POLARIS plotting/analysis are not
 performed. RADMC-3D uses the orientation-averaged opacities produced by Step 5,
 so its images are not equivalent to POLARIS aligned-grain polarization maps.

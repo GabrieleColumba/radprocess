@@ -1,7 +1,7 @@
 """
 _____________________________________________________________________________________________________________
 file name: prepare
-last update: Sep 2026
+last update: Nov 2026
 language: > PYTHON 3.9
 short description: Prepare all remaining RADMC-3D input files after the grid conversion
                    (Step 3) and the POLARIS opacity run (Step 4).
@@ -12,13 +12,60 @@ short description: Prepare all remaining RADMC-3D input files after the grid con
 _____________________________________________________________________________________________________________
 """
 
+import filecmp
 import os
+import shutil
 from pathlib import Path
 
 import numpy as np
 
 from radprocess.constants.constants import M_sun, R_sun, pc2cm
 from radprocess.polaris.opacity import derive_stars_properties
+
+
+def validate_dust_density_species(density_file, n_dust):
+    """Check the species count in the RADMC-3D ASCII density header."""
+    density_file = Path(density_file)
+    with density_file.open() as density:
+        try:
+            file_format = int(density.readline().strip())
+            n_cells = int(density.readline().strip())
+            n_species = int(density.readline().strip())
+        except ValueError as exc:
+            raise ValueError(f"Invalid dust density header in {density_file}") from exc
+    if file_format != 1 or n_cells <= 0 or n_species <= 0:
+        raise ValueError(f"Invalid dust density header in {density_file}")
+    if n_species != n_dust:
+        raise ValueError(
+            f"{density_file} contains {n_species} dust species, but "
+            f"{n_dust} opacity files were supplied."
+        )
+
+
+def _prepare_existing_opacities(opacity_files, radmc_dir, n_dust=None):
+    """Copy explicitly ordered RADMC-3D opacity files into the model directory."""
+    if isinstance(opacity_files, (str, os.PathLike)):
+        opacity_files = [opacity_files]
+    elif not isinstance(opacity_files, (list, tuple)):
+        raise TypeError("dustkappa_files must be a path or an ordered list or tuple of paths.")
+
+    sources = [Path(path) for path in opacity_files]
+    names = []
+    for source in sources:      # opacities must be called dustkappa*
+        if not source.is_file():
+            raise FileNotFoundError(f"Opacity file not found: {source}")
+        names.append(source.stem[len("dustkappa_"):])
+
+    if n_dust is not None and n_dust != len(sources):
+        raise ValueError(f"Expected {n_dust} dust species, but got {len(sources)} opacity files.")
+
+    radmc_dir = Path(radmc_dir)
+    
+    for source in sources:
+        destination = radmc_dir / source.name
+        if not destination.exists():
+            shutil.copy2(source, destination)
+    return names
 
 
 # ============================================================
@@ -341,7 +388,7 @@ def write_radmc3d_control(radmc_dir, nphot=1_000_000, nphot_scat=None,
 def prepare_radmc3d_inputs(
     ramses_dir,
     radmc_dir,
-    polaris_data_dir,
+    polaris_data_dir=None,
     n_dust=None,
     f_acc=0.1,
     wave_min=0.27,
@@ -355,10 +402,10 @@ def prepare_radmc3d_inputs(
     modified_random_walk=1,
     rto_style=3,
     rto_single=1,
+    dustkappa_files=None,
 ):
     """
-    Full Step 5: convert POLARIS opacities and write all remaining
-    RADMC-3D input files.
+    Prepare the remaining RADMC-3D inputs using POLARIS or existing opacities.
 
     This writes into radmc_dir:
         dustkappa_dust_mixture_001.inp, ..., dustkappa_dust_mixture_N.inp
@@ -376,11 +423,14 @@ def prepare_radmc3d_inputs(
         RAMSES output directory (used to derive stellar properties).
     radmc_dir : str or Path
         RADMC-3D working directory.
-    polaris_data_dir : str or Path
+    polaris_data_dir : str or Path or None
         Path to the POLARIS data/ directory containing dust_mixture_*.dat.
+        Must be None when dustkappa_files is supplied.
+    dustkappa_files : path or ordered list of paths or None
+        Existing RADMC-3D dustkappa_<species>.inp files, in dust-density
+        species order. If supplied, POLARIS opacity conversion is skipped.
     n_dust : int or None
-        Number of dust species. If None, auto-detected from the number
-        of dust_mixture_*.dat files in polaris_data_dir.
+        Number of dust species. If None, inferred from the opacity source.
     f_acc : float
         Accretion efficiency for deriving stellar radii.
     wave_min, wave_max : float
@@ -401,28 +451,28 @@ def prepare_radmc3d_inputs(
     """
     ramses_dir = Path(ramses_dir)
     radmc_dir = Path(radmc_dir)
-    polaris_data_dir = Path(polaris_data_dir)
-
     radmc_dir.mkdir(parents=True, exist_ok=True)
 
-    # Auto-detect n_dust from POLARIS output if not provided
-    if n_dust is None:
-        dust_files = sorted(polaris_data_dir.glob("dust_mixture_*.dat"))
-        n_dust = len(dust_files)
-        if n_dust == 0:
-            raise FileNotFoundError(
-                f"No dust_mixture_*.dat files found in {polaris_data_dir}. "
-                "Run the POLARIS opacity step first (Step 4)."
-            )
-        print(f"Auto-detected {n_dust} dust species from POLARIS output.")
-
     print(f"\nPreparing RADMC-3D input files in: {radmc_dir}")
-    print(f"POLARIS opacity data from: {polaris_data_dir}\n")
-
-    # 1) Convert POLARIS opacities -> dustkappa_*.inp
-    kappa_names = convert_polaris_opacities(
-        polaris_data_dir, radmc_dir, n_dust,
-    )
+    if dustkappa_files is not None:
+        if polaris_data_dir is not None:
+            raise ValueError("Specify either dustkappa_files or polaris_data_dir, not both.")
+        kappa_names = _prepare_existing_opacities(dustkappa_files, radmc_dir, n_dust)
+    else:
+        if polaris_data_dir is None:
+            raise ValueError("polaris_data_dir is required when dustkappa_files is not supplied.")
+        polaris_data_dir = Path(polaris_data_dir)
+        if n_dust is None:
+            dust_files = sorted(polaris_data_dir.glob("dust_mixture_*.dat"))
+            n_dust = len(dust_files)
+            if n_dust == 0:
+                raise FileNotFoundError(
+                    f"No dust_mixture_*.dat files found in {polaris_data_dir}. "
+                    "Run the POLARIS opacity step first (Step 4)."
+                )
+            print(f"Auto-detected {n_dust} dust species from POLARIS output.")
+        print(f"POLARIS opacity data from: {polaris_data_dir}\n")
+        kappa_names = convert_polaris_opacities(polaris_data_dir, radmc_dir, n_dust)
 
     # 2) dustopac.inp
     write_dustopac(radmc_dir, kappa_names)
