@@ -14,6 +14,7 @@ class CellOct:
         self.isleaf = 0
         self.data = []
         self.branches = []  
+        self.Tdust = []
                   
 class OcTree:
     """written by Stefan Reiss"""
@@ -38,6 +39,7 @@ class OcTree:
 
         cell.isleaf = 0
         cell.data = []
+        cell.Tdust = []
         cell.branches = [None, None, None, None, None, None, None, None]
         cell.branches[0] = CellOct(x_min, y_min, z_min, l, level)
         cell.branches[1] = CellOct(x_min + l, y_min, z_min, l, level)
@@ -57,6 +59,8 @@ class OcTree:
         if cell_pos.level == cell.level:
             cell_pos.data=cell.data
             cell_pos.isleaf=1
+            if cell.Tdust is not None:      # store Tdust if Tdust_ramses is True
+                cell_pos.Tdust = cell.Tdust
                         
         else:    
             if len(cell_pos.branches)==0:
@@ -177,11 +181,15 @@ class OcTree:
                 
         return True
                 
-    def writeOcTree_radmc(self, cell, grid, density):
+    def writeOcTree_radmc(self, cell, grid, density, temperature):
+        '''
+        Assign the octree structure to a list of grid cells, densities (and dust T, if enabled) for RADMC-3D.
+        '''
         if cell is None:
             # Should not happen, but safety
             grid.append(0)
             density.append([0.0] * self._n_species)
+            temperature.append([0.0] * self._n_species)
             self.cell_counter += 1
             return
 
@@ -192,6 +200,7 @@ class OcTree:
                 
             self.cell_counter += 1
             density.append(cell.data)
+            if cell.Tdust is not None: temperature.append( cell.Tdust )
             grid.append(0)
 
         else:
@@ -203,7 +212,8 @@ class OcTree:
                 self.cell_counter += 1
                 grid.append(0)
                 density.append([0.0] * self._n_species)
+                if cell.Tdust is not None: temperature.append( [0.0] * self._n_species )
             else:
                 grid.append(1)
                 for i in range(8):
-                    self.writeOcTree_radmc(cell.branches[i], grid, density)
+                    self.writeOcTree_radmc(cell.branches[i], grid, density, temperature)

@@ -271,6 +271,8 @@ class Sim(StrictDataclass):
         metadata={'desc': r' Accretion fraction converted into radiation. Change at your own risk!'})
     use_ramses_T: bool = field(default=True, 
         metadata={'desc': r' Use RAMSES stellar temperatures (if available in sink info) as stellar inputs for the RT simulations.'})
+    use_ramses_Tdust: bool = field(default=False, 
+        metadata={'desc': r' Use RAMSES DUST temperatures (equal to gas currently) as input for the RT simulations (skip mctherm then).'})
     use_ramses_acc_rate: bool = field(default=True, 
         metadata={'desc': r' Use RAMSES accretion rates (if available in sink info) to derive stellar radii for the RT simulations.'})
     use_multi_grain: bool = field(default=True, 

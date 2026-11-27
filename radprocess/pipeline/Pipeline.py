@@ -483,6 +483,7 @@ class Pipeline:
             raise ValueError(f"which_rad must be 'radmc' or 'polaris', got '{which_rad}'")
 
         root = self.get_amr_root()
+        Tdust_ramses = self.configparams.sim.use_ramses_Tdust
 
         return self.convert.to_subboxes(
             ramses_dir=ramses_dir,
@@ -490,7 +491,8 @@ class Pipeline:
             root=root,
             hole_au=hole_au,
             f_acc=f_acc,
-            which_rad=which_rad,
+            which_rad=which_rad, 
+            Tdust_ramses=Tdust_ramses, 
             box_half_width_au=box_half_width_au,
             isolation_radius_au=isolation_radius_au,
             require_luminosity=require_luminosity,
@@ -687,7 +689,6 @@ class Pipeline:
             rto_single = rc.rto_single
 
         if dustkappa_files is not None:
-            
             if polaris_data_dir is not None:
                 raise ValueError("Specify either dustkappa_files or polaris_data_dir, not both.")
             if isinstance(dustkappa_files, (str, os.PathLike)):
@@ -903,6 +904,10 @@ class Pipeline:
             If subbox is None or a single string: Path to dust_temperature file.
             If subbox is a list or "all": dict {sink_name: Path} for each.
         """
+        if self.configparams.sim.use_ramses_Tdust:
+            print("Using RAMSES dust temperature already and Skipping RADMC-3D mctherm. Make sure this is intensional !  [configparams.sim.use_ramses_Tdust = True]\n")
+            return None 
+        
         from radprocess.radmc3d.run import mctherm
 
         radmc_dir = self.radmc_outputs_dir

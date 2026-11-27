@@ -112,7 +112,7 @@ def filter_sinks(sinks, isolation_radius_au=100.0, require_luminosity=True):
 # ============================================================
 
 def _extract_subbox(root, sink_idx, sinks, box_half_width_au, hole_au,
-                    f_acc, boxlen):
+                    f_acc, boxlen, Tdust_ramses):
     """
     Extract cells from the Zarr within a box around a sink, recenter,
     relevel, and compute sink stellar properties.
@@ -122,6 +122,9 @@ def _extract_subbox(root, sink_idx, sinks, box_half_width_au, hole_au,
     boxlen : float
         RAMSES boxlen from the info file (dimensionless code units).
         Sink positions in the CSV are in [0, boxlen].
+    Tdust_ramses : bool
+        If True, use the RAMSES gas temperature for dust (skip mctherm).
+        If False, leave Tdust as None (to be computed by mctherm).
 
     Returns a dict with all the data needed by format-specific writers.
     """
@@ -151,12 +154,17 @@ def _extract_subbox(root, sink_idx, sinks, box_half_width_au, hole_au,
     if "gas_massdensity" in root:
         gas_massdensity = np.array(root["gas_massdensity"])
 
-    # Temperature (needed for POLARIS)
+    # Temperature (needed for POLARIS or RADMC-3D if Tdust_ramses is True)
     Tgas = None
     if "Tgas" in root:
         Tgas = np.array(root["Tgas"])
-    elif "Tdust" in root:
-        Tgas = np.array(root["Tdust"])
+    else: print( "WARNING: No gas temperature field found in Zarr! Ouch... Did you activate it?")
+
+    if Tdust_ramses:
+        print( f'\n    Using the RAMSES GAS Temperature for {nb_species} DUST bins. ')
+        Tdust = np.repeat( Tgas[:, np.newaxis], nb_species, axis=1)     # (N, nb_species) for multi-bin dust
+    else: 
+        Tdust = None
 
     # B-field (needed for POLARIS)
     Bx = By = Bz = None
@@ -287,6 +295,7 @@ def _extract_subbox(root, sink_idx, sinks, box_half_width_au, hole_au,
     sub_dust = dust_massdensity[mask]
     sub_gas = gas_massdensity[mask] if gas_massdensity is not None else None
     sub_T = Tgas[mask] if Tgas is not None else None
+    sub_Tdust = Tdust[mask] if Tdust is not None else None
     sub_Bx = Bx[mask] if Bx is not None else None
     sub_By = By[mask] if By is not None else None
     sub_Bz = Bz[mask] if Bz is not None else None
@@ -341,6 +350,7 @@ def _extract_subbox(root, sink_idx, sinks, box_half_width_au, hole_au,
         sub_dust = dust_massdensity[mask]
         sub_gas = gas_massdensity[mask] if gas_massdensity is not None else None
         sub_T = Tgas[mask] if Tgas is not None else None
+        sub_Tdust = Tdust[mask] if Tdust is not None else None
         sub_Bx = Bx[mask] if Bx is not None else None
         sub_By = By[mask] if By is not None else None
         sub_Bz = Bz[mask] if Bz is not None else None
@@ -400,6 +410,7 @@ def _extract_subbox(root, sink_idx, sinks, box_half_width_au, hole_au,
         "sub_dust": sub_dust,
         "sub_gas": sub_gas,
         "sub_T": sub_T,
+        "sub_Tdust": sub_Tdust,
         "sub_Bx": sub_Bx,
         "sub_By": sub_By,
         "sub_Bz": sub_Bz,
@@ -424,8 +435,7 @@ def _extract_subbox(root, sink_idx, sinks, box_half_width_au, hole_au,
 def build_subbox_radmc(
     root, ramses_dir, output_dir, sink_idx, sinks,
     box_half_width_au, hole_au, f_acc, boxlen,
-    gridstyle="octtree", coordsystem="cartesian",
-    lmin=1e-3, lmax=1e4, nlam=210,
+    gridstyle="octtree", coordsystem="cartesian", Tdust_ramses=None, 
 ):
     """
     Extract a subbox around a sink and write RADMC-3D files.
@@ -442,6 +452,8 @@ def build_subbox_radmc(
     f_acc : float
     boxlen : float
     gridstyle, coordsystem : str
+    Tdust_ramses : bool
+        If True, write dust_temperature.dat from RAMSES data (skip mctherm).
     lmin, lmax : float
     nlam : int
 
@@ -454,7 +466,7 @@ def build_subbox_radmc(
     output_dir.mkdir(parents=True, exist_ok=True)
 
     sub = _extract_subbox(root, sink_idx, sinks, box_half_width_au,
-                          hole_au, f_acc, boxlen)
+                          hole_au, f_acc, boxlen, Tdust_ramses=Tdust_ramses)
 
     l_box = sub["l_box"]
     l_box_cm = l_box * 100.0
@@ -481,6 +493,7 @@ def build_subbox_radmc(
         cell = CellOct(sub["rel_x"][i], sub["rel_y"][i], sub["rel_z"][i],
                         0, int(sub["sub_level_local"][i]))
         cell.data = sub["sub_dust"][i, :].tolist()
+        cell.Tdust = sub["sub_Tdust"][i, :].tolist() if Tdust_ramses==True else None
         tree.insertInTree(tree.root, cell, 0)
 
         if i % 10000 == 0:
@@ -499,9 +512,11 @@ def build_subbox_radmc(
     tree.cell_counter = 0
     grid = []
     density = []
+    Tdust = []
     tree._n_species = nb_species
-    tree.writeOcTree_radmc(tree.root, grid, density)
+    tree.writeOcTree_radmc(tree.root, grid, density, Tdust)
     densityarray = np.array(density)
+    Tdust_array = np.array( Tdust) if Tdust_ramses else None
 
     # The actual number of leaves may be larger than nb_cells_sub
     # because empty branch nodes are padded with zero-density leaves
@@ -521,6 +536,11 @@ def build_subbox_radmc(
         output_dir, densityarray, nb_leaves_actual, nb_species,
         gridstyle=gridstyle,
     )
+
+    if Tdust_ramses == True:
+        print("\n    Writing dust_temperature.dat from RAMSES data...  (you should skip the mctherm step in RADMC-3D !)\n")
+        radmc3d.write.dust_density(
+            output_dir, Tdust_array, nb_leaves_actual, nb_species, gridstyle=gridstyle, Tdust_ramses=Tdust_ramses )
 
     print(f"    Sink {sink_idx} done (RADMC-3D) -> {output_dir}\n")
     print(f"    NOTE: stars.inp will be written by prepare_radmc3d_inputs(subbox=True)")
@@ -545,7 +565,7 @@ def build_subbox_radmc(
 
 def build_subbox_polaris(
     root, ramses_dir, output_dir, sink_idx, sinks,
-    box_half_width_au, hole_au, f_acc, boxlen,
+    box_half_width_au, hole_au, f_acc, boxlen, Tdust_ramses=None
 ):
     """
     Extract a subbox around a sink and write a POLARIS binary grid file.
@@ -561,6 +581,7 @@ def build_subbox_polaris(
     hole_au : float
     f_acc : float
     boxlen : float
+    Tdust_ramses : bool
 
     Returns
     -------
@@ -572,7 +593,7 @@ def build_subbox_polaris(
     output_dir.mkdir(parents=True, exist_ok=True)
 
     sub = _extract_subbox(root, sink_idx, sinks, box_half_width_au,
-                          hole_au, f_acc, boxlen)
+                          hole_au, f_acc, boxlen, Tdust_ramses=Tdust_ramses)
 
     l_box = sub["l_box"]
     nb_cells_sub = sub["nb_cells_sub"]

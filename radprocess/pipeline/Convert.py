@@ -62,7 +62,7 @@ class Convert:
         # --Scalars--
         if has_temp:
             scalar_fields = [
-                "Tgas", "Tdust", "x", "y", "z", "dx", "level", "gas_massdensity"
+                "Tgas", "x", "y", "z", "dx", "level", "gas_massdensity"
             ]
         else:
             scalar_fields = [
@@ -398,7 +398,7 @@ class Convert:
             print("scale_T2", scale_T2)
             # X = 0.76 # Hydrogen mass fraction
             output['Tgas'] = cells['thermal_pressure'] / cells['density'] * scale_T2
-            output['Tdust'] = cells['thermal_pressure'] / cells['density'] * scale_T2
+            # # add here output['Tdust'] if the RAMSES data actually contains it
             print("Min Max Mean T", output['Tgas'].min(), output['Tgas'].max(), output['Tgas'].mean())
             print("*************************************************\n")
 
@@ -683,8 +683,9 @@ class Convert:
             # Gas temperature (K)
             if "Tgas" in root:
                 Tgas = np.array(root["Tgas"])
-            elif "Tdust" in root:
-                Tgas = np.array(root["Tdust"])
+            # elif "Tdust" in root:
+            #     print( "WARNING: No gas temperature field found in Zarr. Using dust 0 temperature as proxy for gas temperature!")
+            #     Tgas = np.array(root["Tdust"][:, 0])
             else:
                 print("WARNING: No temperature field found in Zarr. Setting T=10 K everywhere.")
                 Tgas = np.full(nb_cells, 10.0, dtype=np.float32)
@@ -818,7 +819,7 @@ class Convert:
 
 
     def to_subboxes(self, ramses_dir, output_dir, root, hole_au, f_acc,
-                    which_rad="radmc",
+                    which_rad="radmc", Tdust_ramses=None, 
                     box_half_width_au=100.0, isolation_radius_au=100.0,
                     require_luminosity=True, boxlen_pc=None,
                     gridstyle="octtree", coordsystem="cartesian",
@@ -842,6 +843,9 @@ class Convert:
             Accretion efficiency factor for computing stellar radii.
         which_rad : str
             Output format: "radmc" for RADMC-3D, "polaris" for POLARIS.
+        Tdust_ramses : bool
+            If True, use the RAMSES dust temperature (Tdust) for the subbox. 
+            Currently copying gas temperature (you should skip mctherm later).
         box_half_width_au : float
             Half-width of each subbox in AU (default 100 = 200 AU boxes).
         isolation_radius_au : float
@@ -1017,10 +1021,8 @@ class Convert:
                     f_acc=f_acc,
                     boxlen=boxlen,
                     gridstyle=gridstyle,
-                    coordsystem=coordsystem,
-                    lmin=lmin,
-                    lmax=lmax,
-                    nlam=nlam,
+                    coordsystem=coordsystem, 
+                    Tdust_ramses=Tdust_ramses,
                 )
             else:
                 result = build_subbox_polaris(
@@ -1033,6 +1035,7 @@ class Convert:
                     hole_au=hole_au,
                     f_acc=f_acc,
                     boxlen=boxlen,
+                    Tdust_ramses=Tdust_ramses,
                 )
 
             results[sink_id] = result

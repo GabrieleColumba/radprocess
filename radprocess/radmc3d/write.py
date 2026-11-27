@@ -160,13 +160,15 @@ def dust_density(radpath,
                  density, 
                  nb_cells,
                  nb_sizes,
-                 gridstyle="regular"):
+                 gridstyle="regular",
+                 Tdust_ramses=False,
+                 ):
     '''
-    Desc: write dust_density.inp
-    Args: density
+    Desc: write dust_density.inp OR dust_temperature.dat (if Tdust_ramses is True)
+    Args: density (or Tdust if Tdust_ramses is True), nb_cells, nb_sizes, gridstyle
     '''
     radpath = Path(radpath)
-    filepath = radpath / "dust_density.inp"
+    filepath = radpath / "dust_density.inp" if not Tdust_ramses else radpath / "dust_temperature.dat"
 
     if (gridstyle == "regular"):
         nx, ny, nz = density[0][0].shape
