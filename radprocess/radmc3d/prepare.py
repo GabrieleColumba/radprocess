@@ -42,30 +42,69 @@ def validate_dust_density_species(density_file, n_dust):
         )
 
 
-def _prepare_existing_opacities(opacity_files, radmc_dir, n_dust=None):
-    """Copy explicitly ordered RADMC-3D opacity files into the model directory."""
+# RADMC-3D dustopac.inp input style for each opacity file prefix
+OPACITY_IFORMATS = {"dustkappa": 1, "dustkapscatmat": 10}
+
+# Minimum scattering_mode_max needed for the dustkapscatmat phase function
+SCATMAT_MIN_SCATTERING_MODE = 3
+
+
+def _opacity_prefix(path):
+    """Return 'dustkappa' or 'dustkapscatmat' for an opacity file name."""
+    for prefix in OPACITY_IFORMATS:
+        if Path(path).name.startswith(prefix + "_") and Path(path).suffix == ".inp":
+            return prefix
+    raise ValueError(
+        f"Opacity file {path} must be named dustkappa_<species>.inp "
+        "or dustkapscatmat_<species>.inp."
+    )
+
+
+def _prepare_existing_opacities(opacity_files, radmc_dir, n_dust=None,
+                                scattering_mode_max=None):
+    """
+    Copy explicitly ordered RADMC-3D opacity files into the model directory.
+
+    All files must be of the same type (all dustkappa_* or all
+    dustkapscatmat_*), because scattering_mode_max applies to every species.
+    Returns the species names and the dustopac.inp input style (iformat).
+    """
     if isinstance(opacity_files, (str, os.PathLike)):
         opacity_files = [opacity_files]
     elif not isinstance(opacity_files, (list, tuple)):
         raise TypeError("dustkappa_files must be a path or an ordered list or tuple of paths.")
 
     sources = [Path(path) for path in opacity_files]
-    names = []
-    for source in sources:      # opacities must be called dustkappa*
+    for source in sources:
         if not source.is_file():
             raise FileNotFoundError(f"Opacity file not found: {source}")
-        names.append(source.stem[len("dustkappa_"):])
+
+    prefixes = {_opacity_prefix(source) for source in sources}
+    if len(prefixes) > 1:
+        raise ValueError(
+            "All opacity files must be the same type: either all dustkappa_*.inp "
+            "or all dustkapscatmat_*.inp."
+        )
+    prefix = prefixes.pop()
 
     if n_dust is not None and n_dust != len(sources):
         raise ValueError(f"Expected {n_dust} dust species, but got {len(sources)} opacity files.")
 
+    effective_mode = scattering_mode_max
+    if prefix == "dustkapscatmat" and effective_mode is not None and effective_mode < SCATMAT_MIN_SCATTERING_MODE:
+        raise ValueError(
+            f"dustkapscatmat files require scattering_mode_max >= {SCATMAT_MIN_SCATTERING_MODE}, "
+            f"but scattering_mode_max = {effective_mode}."
+        )
+
+    names = [source.stem[len(prefix) + 1:] for source in sources]
+
     radmc_dir = Path(radmc_dir)
-    
     for source in sources:
         destination = radmc_dir / source.name
         if not destination.exists():
             shutil.copy2(source, destination)
-    return names
+    return names, OPACITY_IFORMATS[prefix]
 
 
 # ============================================================
@@ -203,7 +242,7 @@ def convert_polaris_opacities(polaris_data_dir, radmc_dir, n_dust=None):
 #  Write dustopac.inp
 # ============================================================
 
-def write_dustopac(radmc_dir, kappa_model_names):
+def write_dustopac(radmc_dir, kappa_model_names, iformat=1):
     """
     Write the RADMC-3D dustopac.inp index file.
 
@@ -212,7 +251,9 @@ def write_dustopac(radmc_dir, kappa_model_names):
     radmc_dir : str or Path
         Directory where dustopac.inp will be written.
     kappa_model_names : list of str
-        Model names matching dustkappa_<name>.inp files.
+        Model names matching dustkappa_<name>.inp (or dustkapscatmat_<name>.inp) files.
+    iformat : int
+        Input style for all species: 1 = dustkappa_*.inp, 10 = dustkapscatmat_*.inp.
     """
     radmc_dir = Path(radmc_dir)
     filepath = radmc_dir / "dustopac.inp"
@@ -222,7 +263,7 @@ def write_dustopac(radmc_dir, kappa_model_names):
         f.write(f"{len(kappa_model_names)}\n")
         for name in kappa_model_names:
             f.write("-\n")
-            f.write("1\n")    # input style: dustkappa_*.inp
+            f.write(f"{iformat}\n")
             f.write("0\n")    # normal thermal grains
             f.write(f"{name}\n")
 
@@ -427,8 +468,10 @@ def prepare_radmc3d_inputs(
         Path to the POLARIS data/ directory containing dust_mixture_*.dat.
         Must be None when dustkappa_files is supplied.
     dustkappa_files : path or ordered list of paths or None
-        Existing RADMC-3D dustkappa_<species>.inp files, in dust-density
-        species order. If supplied, POLARIS opacity conversion is skipped.
+        Existing RADMC-3D dustkappa_<species>.inp or dustkapscatmat_<species>.inp
+        files (all of one type), in dust-density species order. If supplied,
+        POLARIS opacity conversion is skipped. dustkapscatmat files require
+        scattering_mode_max >= 3.
     n_dust : int or None
         Number of dust species. If None, inferred from the opacity source.
     f_acc : float
@@ -457,8 +500,12 @@ def prepare_radmc3d_inputs(
     if dustkappa_files is not None:
         if polaris_data_dir is not None:
             raise ValueError("Specify either dustkappa_files or polaris_data_dir, not both.")
-        kappa_names = _prepare_existing_opacities(dustkappa_files, radmc_dir, n_dust)
+        effective_mode = scattering_mode if scattering_mode_max is None else scattering_mode_max
+        kappa_names, iformat = _prepare_existing_opacities(
+            dustkappa_files, radmc_dir, n_dust, scattering_mode_max=effective_mode,
+        )
     else:
+        iformat = 1
         if polaris_data_dir is None:
             raise ValueError("polaris_data_dir is required when dustkappa_files is not supplied.")
         polaris_data_dir = Path(polaris_data_dir)
@@ -475,7 +522,7 @@ def prepare_radmc3d_inputs(
         kappa_names = convert_polaris_opacities(polaris_data_dir, radmc_dir, n_dust)
 
     # 2) dustopac.inp
-    write_dustopac(radmc_dir, kappa_names)
+    write_dustopac(radmc_dir, kappa_names, iformat=iformat)
 
     # 3) wavelength_micron.inp
     wavelengths = write_wavelength_micron(

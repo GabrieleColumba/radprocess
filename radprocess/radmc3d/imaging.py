@@ -11,7 +11,7 @@ import numpy as np
 from radprocess.polaris.view_geometry import STANDARD_VIEW_AXES, resolve_view_geometry
 
 
-def image_to_fits( image_path, distance_pc, coord, fits_path=None, wavelength_index=None):
+def image_to_fits( image_path, distance_pc, coord, fits_path=None, wavelength_index=None, overwrite=False):
     """Convert one wavelength of a RADMC-3D ASCII image to a FITS image.
 
     ``distance_pc`` is the source distance in parsecs and ``coord`` is the
@@ -36,7 +36,10 @@ def image_to_fits( image_path, distance_pc, coord, fits_path=None, wavelength_in
 
     fits_path = Path(fits_path) if fits_path is not None else image_path.with_suffix(".fits")
     if fits_path.exists():
-        raise FileExistsError(f"FITS output already exists: {fits_path}")
+        if overwrite:
+            print(f"FITS output already exists, overwriting it!!: {fits_path}\n")
+        else:
+            raise FileExistsError(f"FITS output already exists: {fits_path}")
 
     image = radmc_image.readImage( fname=str(image_path))
     if wavelength_index is None:
@@ -115,8 +118,8 @@ def render_images( radmc_dir, image_output_dir, npix, wavelengths_mm, views,
     if not any((radmc_dir / name).is_file() for name in
                ("dust_temperature.dat", "dust_temperature.bdat")):
         missing.append("dust_temperature.dat or dust_temperature.bdat")
-    if not list(radmc_dir.glob("dustkappa_*.inp")):
-        missing.append("dustkappa_*.inp")
+    if not (list(radmc_dir.glob("dustkappa_*.inp")) or list(radmc_dir.glob("dustkapscatmat_*.inp"))):
+        missing.append("dustkappa_*.inp or dustkapscatmat_*.inp")
     if missing:
         raise FileNotFoundError(f"Missing RADMC-3D inputs in {radmc_dir}: {missing}")
 

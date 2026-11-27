@@ -628,8 +628,10 @@ class Pipeline:
         polaris_data_dir : str or Path or None
             Path to the POLARIS data/ directory. If None, auto-detected.
         dustkappa_files : path or ordered list of paths or None
-            Existing RADMC-3D dustkappa_<species>.inp files, in the same order
-            as the density species. If set, do not provide polaris_data_dir.
+            Existing RADMC-3D dustkappa_<species>.inp or dustkapscatmat_<species>.inp
+            files (all of one type), in the same order as the density species.
+            dustkapscatmat files require scattering_mode_max >= 3. If set, do not
+            provide polaris_data_dir.
         n_dust : int or None
             Number of dust species. If None, inferred from the opacity source.
         wave_min, wave_max : float or None
@@ -747,7 +749,8 @@ class Pipeline:
             # amr_grid.inp, dust_density.inp which are per-sink)
             shared_files = (
                 ([radmc_dir / Path(path).name for path in dustkappa_files]
-                 if dustkappa_files is not None else list(radmc_dir.glob("dustkappa_*.inp")))
+                 if dustkappa_files is not None else
+                 list(radmc_dir.glob("dustkappa_*.inp")) + list(radmc_dir.glob("dustkapscatmat_*.inp")))
                 + [radmc_dir / "dustopac.inp",
                    radmc_dir / "wavelength_micron.inp",
                    radmc_dir / "radmc3d.inp"]

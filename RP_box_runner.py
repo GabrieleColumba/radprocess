@@ -8,7 +8,7 @@ import numpy as np
 import local_variables as lv
 
 
-id = 43
+id = 17
 wles_obs = np.array([0.890, 3.0])		# [mm]
 npixs = [2420, 1630]		# number of pixels for each wavelength (to match Tung+24 pixelscales)
 main_beam = np.rad2deg( 1.13 * wles_obs *1e-3 / 12	)		# [deg], main beam for ALMA 12m antenna
@@ -57,15 +57,15 @@ def create_mixtures( nbin, a_min=1e-8, a_max=2e-3, fractions=[0.8, 0.1], slope=-
 cfg.amrsource.rho = True
 cfg.amrsource.dustratios = False
 cfg.amrsource.vel = False       # velocity (optional)
-cfg.amrsource.p = True         # pressure (optional)
-cfg.amrsource.temp = True      # temperature (requires pressure)
+cfg.amrsource.p = True         	# pressure (optional)
+cfg.amrsource.temp = True      	# temperature (requires pressure)
 
 # Simulation parameters
-cfg.sim.size_hole_au = 4.0
+cfg.sim.size_hole_au = 2.0
 cfg.sim.facc = 0.1
-cfg.sim.use_ramses_T = True
-cfg.sim.use_ramses_Tdust = True	# use the RAMSES gas temperature (for dust). (you should skip mctherm later).
-cfg.sim.dtogas = 0.01			# dust to gas ratio (if multi-grain=False, maybe deprecable)
+cfg.sim.use_ramses_T = False		# currently unused
+cfg.sim.use_ramses_Tdust = True		# use the RAMSES gas temperature (for dust). (you should skip mctherm later).
+cfg.sim.dtogas = 0.01				# dust to gas ratio (if multi-grain=False, maybe deprecable)
 
 cfg.nb_dust = 1		# number of dust species you want !
 cfg.sim.arb_dtogas = [0.01]		# ratios for each dust species (only used if multi-grain=True and no dust exists in RAMSES output)
@@ -91,11 +91,10 @@ pipe.convert_subboxes(
 	hole_au= cfg.sim.size_hole_au,	# dig hole around sink (this replaces the value set in the Simulation parameters)
 )
 
-## Step 3
-Tung_opacity = lv.comp_dir + 'dustkappa_diana.inp'
+## Step 5
+Tung_opacity = lv.comp_dir + 'dustkapscatmat_optool.inp'		# 'dustkappa_diana.inp'
 
-pipe.prepare_radmc3d_inputs(
-	polaris_data_dir = None,			# None if dustkap* opacities are to be used
+pipe.prepare_radmc3d_inputs( 
 	subbox= True, 
 	dustkappa_files = Tung_opacity,		# dust opacity file in RADMC-3D format
 	nphot= therm_phot, 		# thermal 
@@ -103,8 +102,8 @@ pipe.prepare_radmc3d_inputs(
 	n_wavelengths=200, 		# 200 default 
 	wave_min=0.1, 			# [µm] (match the dustkappa range)
 	wave_max=30e3, 			# [µm]
-	scattering_mode=1,  	# 0: no scattering, 1: isotropic, 2: anisotropic, 3: full scattering (no polarisation)
-	scattering_mode_max=1,
+	scattering_mode=4,  	# 0: no scattering, 1: isotropic, 2: anisotropic, 3: full scattering (no polarisation)
+	scattering_mode_max=5,
 	# modified_random_walk=True,	# BUG
 	setthreads=lv.nThreads,
 )
@@ -132,7 +131,7 @@ im_dirs = pipe.render_radmc3d_images(
 
 #radmc_out_path = cfg.pipeline	 # im_dirs[ views[i] ]
 radmc_out_path = cfg.dir.pipeline_output + f'radmc3d/images/subboxes/sink_{id :04d}/{wles_obs[i] :1.0f}mm/{views[0]}/image.out'
-image_to_fits( image_path=radmc_out_path, distance_pc=140, fits_path= os.path.dirname(radmc_out_path) + f'/d{id}_rT.fits', coord="03h10m05s -10d05m30s")
+image_to_fits( image_path=radmc_out_path, distance_pc=140, fits_path= os.path.dirname(radmc_out_path) + f'/d{id}_rT.fits', coord="03h10m05s -10d05m30s", overwrite=True)		# convert the RADMC-3D ASCII image to a FITS image
 
 
 # quantity = 'intensity'

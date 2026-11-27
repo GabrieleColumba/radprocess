@@ -63,10 +63,10 @@ def mctherm(radmc_dir, log_path=None, radmc3d_binary="radmc3d"):
         )
 
     # Check that at least one dustkappa file exists
-    kappa_files = list(radmc_dir.glob("dustkappa_*.inp"))
+    kappa_files = list(radmc_dir.glob("dustkappa_*.inp")) + list(radmc_dir.glob("dustkapscatmat_*.inp"))
     if not kappa_files:
         raise FileNotFoundError(
-            f"No dustkappa_*.inp files found in {radmc_dir}. "
+            f"No dustkappa_*.inp or dustkapscatmat_*.inp files found in {radmc_dir}. "
             "Run prepare_radmc3d_inputs() first (Step 5)."
         )
 

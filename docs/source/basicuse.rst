@@ -201,9 +201,9 @@ the POLARIS grid and opacity steps and provide those files directly:
     )
 
 For multiple dust species, supply one file per species in the same order as
-the density data. The pipeline checks the species count, copies the files,
-and writes ``dustopac.inp`` in that order. Existing files in the output
-directory are reused if identical; a different file with the same name causes
+the density data. All files must be of the same type. The pipeline checks the
+species count, copies the files, and writes ``dustopac.inp`` in that order.
+Existing files in the output directory are reused if identical; a different file with the same name causes
 an error rather than being overwritten. Ensure the opacity units, wavelength
 coverage and scattering properties are appropriate for the model. This
 option accepts ``dustkappa_*.inp`` tables, not scattering-matrix files.

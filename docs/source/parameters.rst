@@ -471,7 +471,9 @@ the ``cfg.radmc3d`` fields above.
    * - ``dustkappa_files``
      - path / ordered list of paths / None
      - ``None``
-     - Existing ``dustkappa_<species>.inp`` files in dust-density species order.
+     - Existing ``dustkappa_<species>.inp`` or ``dustkapscatmat_<species>.inp`` files
+       (all of one type) in dust-density species order. ``dustkapscatmat`` files
+       require ``scattering_mode_max >= 3``.
        Bypasses POLARIS opacity conversion; cannot be combined with ``polaris_data_dir``.
    * - ``n_dust``
      - int or None
