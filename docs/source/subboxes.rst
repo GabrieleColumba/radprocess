@@ -150,6 +150,9 @@ Or for a single sink:
 
     pipe.run_radmc3d_mctherm(subbox="sink_0026")
 
+Skip this step when ``use_ramses_Tdust = True``: the subbox writer then
+produces ``dust_temperature.dat`` directly from the RAMSES gas temperature.
+
 
 Running in parallel with HTCondor
 ---------------------------------

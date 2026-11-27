@@ -61,7 +61,8 @@ The full pipeline consists of eight steps:
 
 6. **Run RADMC-3D mctherm** -- Execute the RADMC-3D Monte Carlo thermal
    computation to obtain the dust temperature field
-   (``dust_temperature.bdat``).
+   (``dust_temperature.bdat``). Skip this step when ``use_ramses_Tdust = True``,
+   which writes ``dust_temperature.dat`` from the RAMSES gas temperature instead.
 
 7. **Merge temperature** -- Inject the RADMC-3D dust temperatures back into
    the POLARIS grid, producing a merged grid (``grid_temp.radmc3d.dat``) that

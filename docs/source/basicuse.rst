@@ -224,6 +224,10 @@ This runs ``radmc3d mctherm`` in the ``radmc3d/`` directory and produces
 ``dust_temperature.bdat``. The computation time depends on the number of
 photon packages and the optical depth of the model.
 
+If ``use_ramses_Tdust = True`` in the simulation configuration, the RAMSES gas
+temperature is written directly as ``dust_temperature.dat`` and this step can
+be skipped.
+
 
 Step 7: Merge temperature
 --------------------------

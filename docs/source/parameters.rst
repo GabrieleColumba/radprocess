@@ -181,6 +181,10 @@ Simulation / physics (configuration)
      - bool
      - ``True``
      - Do RT with multiple bins if True (when the RAMSES output has multiple bins). If False, dust density is computed as ``dtogas * rho``, ignoring any per-bin data.
+   * - ``use_ramses_Tdust``
+     - bool
+     - ``False``
+     - Use the RAMSES gas temperature (``Tgas``, applied to every dust bin) as the dust temperature for RADMC-3D. When ``True``, ``dust_temperature.dat`` is written directly from RAMSES data and the ``mctherm`` step can be skipped.
    * - ``use_ramses_T``
      - bool
      - ``True``
