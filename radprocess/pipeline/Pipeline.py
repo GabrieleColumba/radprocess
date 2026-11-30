@@ -908,7 +908,7 @@ class Pipeline:
             If subbox is a list or "all": dict {sink_name: Path} for each.
         """
         if self.configparams.sim.use_ramses_Tdust:
-            print("Using RAMSES dust temperature already and Skipping RADMC-3D mctherm. Make sure this is intensional !  [configparams.sim.use_ramses_Tdust = True]\n")
+            print("    Using already RAMSES dust temperature, so skipping RADMC-3D mctherm.\n Make sure this is intentional!  [configparams.sim.use_ramses_Tdust = True]\n")
             return None 
         
         from radprocess.radmc3d.run import mctherm
