@@ -1124,8 +1124,9 @@ class Pipeline:
         return results
 
 
-    def render_radmc3d_images(
+    def render_radmc3d(
         self,
+        product="image", 
         npix=None,
         wavelengths_mm=None,
         views=None,
@@ -1135,21 +1136,28 @@ class Pipeline:
         subbox=None,
         secondorder=False,
     ):
-        """Render RADMC-3D continuum images after ``run_radmc3d_mctherm``.
+        """Render RADMC-3D products: ``image``, ``spectrum`` or ``sed``.
 
         Observation settings default to ``configparams.imaging`` as in
-        ``render_images``. The output is native RADMC-3D specific intensity,
-        not POLARIS FITS; distance is not needed to compute it. Custom views
-        use the same image-frame definitions as POLARIS.
+        ``render_images``. The output is native RADMC-3D output, not POLARIS
+        FITS. Images are written under
+        ``images/``, spectra under ``spectra/`` and SEDs under ``seds/``.
+        ``sed`` uses RADMC-3D's global wavelength grid, so ``wavelengths_mm``
+        only affects ``image`` and ``spectrum``. Custom views use the same
+        image-frame definitions as POLARIS.
 
-        For subboxes, ``subbox`` accepts a sink name, a list, or ``"all"``.
+        ``subbox`` accepts a sink name, a list, or ``"all"``.
         The saved sink offset centers the camera, and the requested extraction
         width is used when no field of view is provided. Returns the same
         view-to-directory mapping as ``render_images``, nested by sink for
         multiple subboxes.
         """
-        from radprocess.constants.constants import au2cm, au2m
-        from radprocess.radmc3d.imaging import render_images
+        from radprocess.constants.constants import au2cm
+        from radprocess.radmc3d.imaging import PRODUCT_OUTPUTS, render_images
+
+        if product not in PRODUCT_OUTPUTS:
+            raise ValueError(f"product must be one of {list(PRODUCT_OUTPUTS)}, got {product!r}.")
+        product_dir = PRODUCT_OUTPUTS[product][0]
 
         img = self.configparams.imaging
         npix = _resolve(npix, img.npix)
@@ -1170,14 +1178,14 @@ class Pipeline:
                 if width_au is None and fov_file.exists():
                     width_au = 2.0 * float(np.loadtxt(fov_file))
             return render_images(
-                radmc_dir=model_dir, image_output_dir=output_dir,
-                npix=npix, wavelengths_mm=wavelengths_mm, views=views,
+                radmc_dir=model_dir, output_dir=output_dir,
+                npix=npix, wavelengths_mm=wavelengths_mm, views=views, product=product,
                 custom_views=img.custom_views, fov_au=width_au,
                 point_au=point_au, radmc3d_binary=radmc3d_binary, label=label, secondorder=secondorder
             )
 
         if subbox is None:
-            return render_one(radmc_dir, radmc_dir / "images")
+            return render_one(radmc_dir, radmc_dir / product_dir)
 
         base = radmc_dir / "subboxes"
         if not base.is_dir():
@@ -1204,7 +1212,7 @@ class Pipeline:
             model_dir = base / name
             if not model_dir.is_dir():
                 raise FileNotFoundError(f"RADMC-3D subbox not found: {model_dir}")
-            results[name] = render_one(model_dir, radmc_dir / "images" / "subboxes" / name, True)
+            results[name] = render_one(model_dir, radmc_dir / product_dir / "subboxes" / name, True)
         if isinstance(subbox, str) and subbox != "all":
             return results[subbox]
         return results

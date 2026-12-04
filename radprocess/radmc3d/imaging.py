@@ -10,6 +10,13 @@ import numpy as np
 
 from radprocess.polaris.view_geometry import STANDARD_VIEW_AXES, resolve_view_geometry
 
+# product -> (output subdirectory, RADMC-3D output files it may produce)
+PRODUCT_OUTPUTS = {
+    "image": ("images", ("image.out", "image.bout")),
+    "sed": ("spectra", ("spectrum.out",)),
+    "spectrum": ("spectra", ("spectrum.out",)),
+}
+
 
 def image_to_fits( image_path, distance_pc, coord, fits_path=None, wavelength_index=None, overwrite=False):
     """Convert one wavelength of a RADMC-3D ASCII image to a FITS image.
@@ -38,10 +45,15 @@ def image_to_fits( image_path, distance_pc, coord, fits_path=None, wavelength_in
     if fits_path.exists():
         if overwrite:
             print(f"FITS output already exists, overwriting it!!: {fits_path}\n")
+            os.remove(fits_path)
         else:
             raise FileExistsError(f"FITS output already exists: {fits_path}")
 
     image = radmc_image.readImage( fname=str(image_path))
+    if image.nx % 2 != 0 or image.ny % 2 != 0:
+        print(f"Image dimensions are odd ({image.nx}, {image.ny}), trimming to even.\n")
+        image.image = image.image[1:,1:].astype(np.float32)       # trick to make it even and single precision
+        image.nx, image.ny = image.image.shape[0:2]
     if wavelength_index is None:
         if image.nwav != 1:
             raise ValueError("Specify wavelength_index for a multi-wavelength image.")
@@ -58,6 +70,8 @@ def image_to_fits( image_path, distance_pc, coord, fits_path=None, wavelength_in
         "RADESYS": "ICRS",
         "WAVELEN": float(image.wav[wavelength_index]),
         "DIST_PC": float(distance_pc),
+        "CRPIX1": image.nx // 2,
+        "CRPIX2": image.ny // 2,
     }
     image.writeFits(
         fname=str(fits_path), dpc=distance_pc, coord="00h00m00s +00d00m00s",
@@ -82,25 +96,32 @@ def _camera_angles(geometry):
     return tuple(np.degrees([incl, phi, posang]))
 
 
-def render_images( radmc_dir, image_output_dir, npix, wavelengths_mm, views,
+def render_images( radmc_dir, output_dir, npix, wavelengths_mm, views, product="image",
                   custom_views=None, fov_au=None, point_au=None,
-                  radmc3d_binary="radmc3d", label="whole", secondorder=False):
-    """Render a multi-wavelength RADMC-3D image for each requested view.
+                  radmc3d_binary="radmc3d", label="whole", secondorder=False
+                ):
+    """Render a RADMC-3D product for each requested view.
 
-    Returns a mapping from view names to directories containing RADMC-3D's
-    native image.out (or image.bout) and a render.log. The model directory is
-    never used as the working directory, so image generation cannot overwrite
-    its files.
+    ``product`` is ``"image"``, ``"spectrum"`` or ``"sed"``. Images use
+    ``wavelengths_mm`` and ``npix``. ``spectrum`` uses ``wavelengths_mm``
+    but no image plane. ``sed`` uses RADMC-3D's global wavelength grid, so
+    ``wavelengths_mm`` is ignored for it.
+
+    Returns a mapping from view names to directories under
+    ``output_dir/label/view`` containing RADMC-3D's native output
+    (``image.out``/``image.bout`` or ``spectrum.out``) and a render.log. The
+    model directory is never used as the working directory, so rendering
+    cannot overwrite its files.
     """
     radmc_dir = Path(radmc_dir).resolve()
-    image_output_dir = Path(image_output_dir)
+    output_dir = Path(output_dir)
 
     if not isinstance(npix, int) or isinstance(npix, bool) or npix <= 0:
         raise ValueError("npix must be a positive integer.")
     
     wavelengths = np.asarray(wavelengths_mm, dtype=float)
 
-    if wavelengths.ndim != 1 or not wavelengths.size or not np.all(np.isfinite(wavelengths)) or np.any(wavelengths <= 0):
+    if (product != 'sed') and (wavelengths.ndim != 1 or not wavelengths.size or not np.all(np.isfinite(wavelengths)) or np.any(wavelengths <= 0)):
         raise ValueError("wavelengths_mm must contain positive finite wavelengths.")
     
     if fov_au is not None and (not np.isfinite(fov_au) or fov_au <= 0):
@@ -117,9 +138,9 @@ def render_images( radmc_dir, image_output_dir, npix, wavelengths_mm, views,
     
     if not any((radmc_dir / name).is_file() for name in
                ("dust_temperature.dat", "dust_temperature.bdat")):
-        missing.append("dust_temperature.dat or dust_temperature.bdat")
+        missing.append("dust_temperature.dat/.bdat")
     if not (list(radmc_dir.glob("dustkappa_*.inp")) or list(radmc_dir.glob("dustkapscatmat_*.inp"))):
-        missing.append("dustkappa_*.inp or dustkapscatmat_*.inp")
+        missing.append("dustkappa_* or dustkapscatmat_* .inp")
     if missing:
         raise FileNotFoundError(f"Missing RADMC-3D inputs in {radmc_dir}: {missing}")
 
@@ -149,7 +170,7 @@ def render_images( radmc_dir, image_output_dir, npix, wavelengths_mm, views,
     
     for name, angles in geometries.items():
         
-        view_output = image_output_dir / label / name
+        view_output = output_dir / label / name
         view_output.mkdir(parents=True, exist_ok=True)
         
         with tempfile.TemporaryDirectory(prefix="radprocess-image-") as work:
@@ -166,11 +187,14 @@ def render_images( radmc_dir, image_output_dir, npix, wavelengths_mm, views,
             )
             
             incl, phi, posang = angles
-            command = [binary, "image", "loadlambda", "npix", str(npix),
-                       "incl", str(incl), "phi", str(phi), "posang", str(posang)]
-            
-            if fov_au is not None:
-                command += ["sizeau", str(fov_au)]
+            command = [binary, product, "npix", str(npix), "sizeau", str(fov_au),
+                           "incl", str(incl), "phi", str(phi), "posang", str(posang)]       # main radmc3d command line
+
+            if product == "sed":
+                print("NOTE: 'sed' uses RADMC-3D's global wavelength grid; wavelengths_mm is ignored. "
+                        "Use product='spectrum' to sample wavelengths_mm." )
+            else:   # product != "sed":
+                command += ["loadlambda"]     # sed is incompatible with loadlambda
             if point_au is not None:
                 command += ["pointau", *(str(x) for x in point_au)]
             if secondorder == True:
@@ -178,6 +202,7 @@ def render_images( radmc_dir, image_output_dir, npix, wavelengths_mm, views,
             
             log_path = view_output / "render.log"
             print(f"\nRendering '{name}' ({label}); log: {log_path}", flush=True)
+            print( f"Command: {' '.join(command)}", flush=True)
             has_error = False
             
             with log_path.open("w", encoding="utf-8") as log_file:      # print the output of the command to the log file and to stdout
@@ -196,15 +221,15 @@ def render_images( radmc_dir, image_output_dir, npix, wavelengths_mm, views,
                     returncode = process.wait()
 
             if returncode != 0 or has_error:
-                raise RuntimeError(f"RADMC-3D imaging failed for {name}; see {log_path}.")
+                raise RuntimeError(f"RADMC-3D {product} failed for {name}; see {log_path}.")
             
-            outputs = [work / filename for filename in ("image.out", "image.bout")
+            outputs = [work / filename for filename in PRODUCT_OUTPUTS[product][1]
                        if (work / filename).is_file()]
             
             if len(outputs) != 1:
-                raise RuntimeError(f"RADMC-3D did not produce exactly one image for {name}.")
+                raise RuntimeError(f"RADMC-3D did not produce exactly one {product} output for {name}.")
             
-            # Replace only the generated image, leaving other user files intact.
+            # Replace only the generated output, leaving other user files intact.
             import shutil
             shutil.copyfile(outputs[0], view_output / outputs[0].name)
         

@@ -1,4 +1,5 @@
 # from https://radprocess.readthedocs.io/en/latest/subboxes.html running radprocess for subboxes
+# # ## This script is used to run the radprocess pipeline on subboxes   [G. Columba]
 
 from radprocess.pipeline.Pipeline import Pipeline
 from radprocess.plotting import plot
@@ -8,15 +9,18 @@ import numpy as np
 import local_variables as lv
 
 
-id = 17
-wles_obs = np.array([0.890, 3.0])		# [mm]
-npixs = [2420, 1630]		# number of pixels for each wavelength (to match Tung+24 pixelscales)
-main_beam = np.rad2deg( 1.13 * wles_obs *1e-3 / 12	)		# [deg], main beam for ALMA 12m antenna
-box_fov = main_beam * 140 * 3600		# [AU], fov to match the main beam at 140 pc
-# box_fov = 1000  		# diameter of the subbox in AU
-views = ['xy']
+id = 50
+wles_obs = np.array([7.0])		# [mm]
+npixs = np.array([3806])			# number of pixels for each wavelength ( [2420, 1630, 3806] to match Tung+24 pixelscales)
+# main_beam = np.rad2deg( 1.12 * wles_obs *1e-3 / 12	)		# [deg], main beam for ALMA 12m antenna
+pixscale = np.array( [9.92063492063492e-06] ) * 140 * 3600	# [AU/pix], to match Tung+24 pixelscales	[1.98412698412698e-06, 9.92063492063492e-06] 1mm and 3/7mm
+box_fov = pixscale * npixs				# [AU], fov to match the main beam at 140 pc
+
+views = ['xy', 'xz', 'yz']	
 scat_phot = int(1e6)
 therm_phot = int(0.1e6)		# only useful for mctherm step (if)
+Tdust_ramses = False
+scattering_mode = 5
 
 pipe = Pipeline()
 cfg = pipe.configparams          # a ConfigParams instance
@@ -61,10 +65,9 @@ cfg.amrsource.p = True         	# pressure (optional)
 cfg.amrsource.temp = True      	# temperature (requires pressure)
 
 # Simulation parameters
-cfg.sim.size_hole_au = 2.0
+cfg.sim.size_hole_au = 1.0
 cfg.sim.facc = 0.1
-cfg.sim.use_ramses_T = False		# currently unused
-cfg.sim.use_ramses_Tdust = True		# use the RAMSES gas temperature (for dust). (you should skip mctherm later).
+cfg.sim.use_ramses_Tdust = Tdust_ramses 	# use the RAMSES gas temperature (for dust). (you should skip mctherm later).
 cfg.sim.dtogas = 0.01				# dust to gas ratio (if multi-grain=False, maybe deprecable)
 
 cfg.nb_dust = 1		# number of dust species you want !
@@ -75,14 +78,13 @@ cfg.sim.arb_dtogas = [0.01]		# ratios for each dust species (only used if multi-
 
 # Load RAMSES (Step 1)
 # pipe.set_pymsesrc()		# the first time we use different ramses data (for fields extraction)
-pipe.load_ramses()      # CANNOT be skipped if injecting ad hoc dust bins !
+# pipe.load_ramses()      	# CANNOT be skipped if injecting ad hoc dust bins !
 
 
-## Step 2: Extract subboxes
-# Extract subboxes around each sink
+### Step 2: Extract subboxes (around each sink)
 
-# RADMC-3D format
-pipe.convert_subboxes(
+## RADMC-3D format
+pipe.convert_subboxes(				# this must be run when hole_au is changed
 	which_rad="radmc", 
 	box_half_width_au= box_fov.max()/2,
 	sink_indices= [id-1],
@@ -92,17 +94,17 @@ pipe.convert_subboxes(
 )
 
 ## Step 5
-Tung_opacity = lv.comp_dir + 'dustkapscatmat_optool.inp'		# 'dustkappa_diana.inp'
+Tung_opacity = lv.comp_dir + 'dustkapscatmat_optool.inp'		# 'dustkappa_diana.inp' , 'dustkapscatmat_optool.inp'
 
 pipe.prepare_radmc3d_inputs( 
 	subbox= True, 
 	dustkappa_files = Tung_opacity,		# dust opacity file in RADMC-3D format
 	nphot= therm_phot, 		# thermal 
 	nphot_scat= scat_phot,	# scattering	
-	n_wavelengths=200, 		# 200 default 
+	n_wavelengths=50, 		# 200 default 
 	wave_min=0.1, 			# [µm] (match the dustkappa range)
 	wave_max=30e3, 			# [µm]
-	scattering_mode=4,  	# 0: no scattering, 1: isotropic, 2: anisotropic, 3: full scattering (no polarisation)
+	scattering_mode=scattering_mode,  	# 0: no scattering, 1: isotropic, 2: anisotropic, 5: full scattering (with polarisation)
 	scattering_mode_max=5,
 	# modified_random_walk=True,	# BUG
 	setthreads=lv.nThreads,
@@ -110,28 +112,57 @@ pipe.prepare_radmc3d_inputs(
 
 # pipe.run_radmc3d_mctherm( subbox=f'sink_{id :04d}' )		# can be skipped if Tdust_ramses = True
 
-# pipe.merge_temperature( subbox=f'sink_{id :04d}' )		# can be skipped if you render with RADMC3D
+
+## Step 8: IMAGE RENDERING
+#from comparison import compare_images
+T_flag = 'rT' if Tdust_ramses else 'mcT'
+sc_flag = f'sc{scattering_mode}'
+
+# n = 1
+# for i in range(len(wles_obs)):	
+# 	for v in range(len(views)):
+
+# 		im_dirs = pipe.render_radmc3d( "image",
+# 			npix= int(npixs[i] +n),				# +1 to make it odd and centre the source on one pixel (then cut to even size)
+# 			wavelengths_mm= [wles_obs[i]],
+# 			views= [views[v]], 
+# 			fov_au= box_fov[i] + n*pixscale[i],   # [au], fov diameter
+# 			label= f'{wles_obs[i] :1.0f}mm', 	# simple lambda label like "1mm"
+# 			subbox=[ f'sink_{id :04d}'], 
+# 			secondorder=True,					# second order raytracing for smoother image rendering
+# 			)
+
+# 		radmc_out_path = cfg.dir.pipeline_output + f'radmc3d/images/subboxes/sink_{id :04d}/{wles_obs[i] :1.0f}mm/{views[v]}/image.out'
+# 		fits_path =  os.path.dirname(radmc_out_path) + f'/d{id}_{T_flag}-{sc_flag}.fits'
+# 		image_to_fits( image_path=radmc_out_path, distance_pc=140, fits_path=fits_path, coord="03h10m05s -10d05m30s", overwrite=True)		# convert the RADMC-3D ASCII image to a FITS image
+
+# 		# compare_images_Tung( new_fits=fits_path, old_fits=None, id=id, wle=wles_obs[i], view=views[v], margin=80 )
+# 		#plt.close()
 
 
-## Step 8
-# The fov_au parameter sets the field of view in AU. 
-# It should match the box_au used for the RADMC-3D regrid so that density and intensity maps are directly comparable. 
-# The image is automatically centered on the sink via the POLARIS detector shift.
-i = 1
-im_dirs = pipe.render_radmc3d_images(
-			npix= npixs[i],
-			wavelengths_mm= [wles_obs[i]],
-			views= views, 
-			fov_au= box_fov[i],     			# diameter
-			label= f'{wles_obs[i] :1.0f}mm', 	# simple lambda label like "1mm"
-			subbox=[ f'sink_{id :04d}'], 
-			secondorder=True,					# second order interpolation for smoother image rendering
-		)
+# for SED calculation (optional)
+product = "image"		# or "image" or "spectrum", "sed"
+view = "yz"
+label = f'hole1au_{T_flag}'
+
+sed_dirs = pipe.render_radmc3d( product,
+	npix= 1000,				# default 100
+	wavelengths_mm= [ 0.9, 1.3, 3.0, 7.0],		# [mm]
+	views= [view], 
+	fov_au= 500,   # [au], fov diameter
+	label=label, 	# simple lambda label like "1mm"
+	subbox=[ f'sink_{id :04d}'], 
+	secondorder=True,					# second order raytracing for smoother image rendering
+	)
 
 
-#radmc_out_path = cfg.pipeline	 # im_dirs[ views[i] ]
-radmc_out_path = cfg.dir.pipeline_output + f'radmc3d/images/subboxes/sink_{id :04d}/{wles_obs[i] :1.0f}mm/{views[0]}/image.out'
-image_to_fits( image_path=radmc_out_path, distance_pc=140, fits_path= os.path.dirname(radmc_out_path) + f'/d{id}_rT.fits', coord="03h10m05s -10d05m30s", overwrite=True)		# convert the RADMC-3D ASCII image to a FITS image
+# radmc_out_path = cfg.dir.pipeline_output + f'radmc3d/spectra/subboxes/sink_{id :04d}/{label}/{view}/spectrum.out'
+
+# # Each spectrum.out has a 3-line header and then one row per wavelength. 
+# data = np.loadtxt( radmc_out_path, skiprows=3)   # skip format number, nfreq, blank line
+# lam_um = data[:, 0]    # wavelength in micron
+# flux   = data[:, 1]    # Stokes I flux, as written by RADMC-3D
+
 
 
 # quantity = 'intensity'
@@ -217,6 +248,9 @@ image_to_fits( image_path=radmc_out_path, distance_pc=140, fits_path= os.path.di
 # pipe.merge_temperature( subbox=f'sink_{id :04d}' )		# can be skipped if you render with RADMC3D
 
 
+# The fov_au parameter sets the field of view in AU. 
+# It should match the box_au used for the RADMC-3D regrid so that density and intensity maps are directly comparable. 
+# The image is automatically centered on the sink via the POLARIS detector shift.
 
 # #for i in range(len(wles_obs)):	# bisogna cambiare il nome dell'output polaris per ogni wavelength, altrimenti sovrascrive il file di output
 # i = 0

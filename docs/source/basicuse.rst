@@ -291,17 +291,30 @@ Alternative: RADMC-3D imaging
 ------------------------------
 
 After Step 6, render the RADMC-3D thermal solution directly, without merging
-temperatures into POLARIS:
+temperatures into POLARIS. The ``product`` argument selects what is computed:
 
 .. code-block:: python
 
-    images = pipe.render_radmc3d_images(
+    images = pipe.render_radmc3d(
+        "image",                          # or "spectrum" / "sed"
         npix=512,
         wavelengths_mm=[0.87, 1.3, 3.0],
         views=["xy", "xz", "yz"],
         fov_au=1000,
         radmc3d_binary="radmc3d",
     )
+
+============  ======================  =============================================
+product       output directory        output file
+============  ======================  =============================================
+``image``     ``radmc3d/images/``     ``image.out`` (or ``image.bout``)
+``spectrum``  ``radmc3d/spectra/``    ``spectrum.out``
+``sed``       ``radmc3d/spectra/``    ``spectrum.out``
+============  ======================  =============================================
+
+``npix``, ``posang``, ``fov_au`` and ``point_au`` apply to every product.
+``wavelengths_mm`` is used by ``image`` and ``spectrum``; ``sed`` uses RADMC-3D's
+global wavelength grid and ignores it.
 
 Omitted observation settings use ``pipe.configparams.imaging``, including
 custom views. ``fov_au`` is the full image width; alternatively use ``fov_m``.
@@ -310,8 +323,7 @@ For subboxes, pass ``subbox="sink_0026"``, a list of sink names, or
 requested extraction width. The return value maps view names to output
 directories (nested by sink for a list or ``"all"``).
 
-Each directory under ``radmc3d/images/`` contains a native RADMC-3D
-``image.out`` (or ``image.bout``) with all requested wavelengths and a
+Each view directory contains the output file from the table above and a
 ``render.log``. RADMC-3D output is streamed to the terminal and the log as it
 is produced, subject to buffering by RADMC-3D itself. These are specific-intensity images, not POLARIS FITS files;
 distance-dependent flux conversion and POLARIS plotting/analysis are not
