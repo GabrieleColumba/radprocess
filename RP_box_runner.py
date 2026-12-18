@@ -9,17 +9,17 @@ import numpy as np
 import local_variables as lv
 
 
-id = 50
-wles_obs = np.array([7.0])		# [mm]
-npixs = np.array([3806])			# number of pixels for each wavelength ( [2420, 1630, 3806] to match Tung+24 pixelscales)
+id = 20
+wles_obs = np.array([3.])		# [mm]
+npixs = np.array([1630])			# number of pixels for each wavelength ( [2420, 1630, 3806] to match Tung+24 pixelscales)
 # main_beam = np.rad2deg( 1.12 * wles_obs *1e-3 / 12	)		# [deg], main beam for ALMA 12m antenna
 pixscale = np.array( [9.92063492063492e-06] ) * 140 * 3600	# [AU/pix], to match Tung+24 pixelscales	[1.98412698412698e-06, 9.92063492063492e-06] 1mm and 3/7mm
 box_fov = pixscale * npixs				# [AU], fov to match the main beam at 140 pc
 
-views = ['xy', 'xz', 'yz']	
-scat_phot = int(1e6)
+views = ['xz']	
+scat_phot = int(.5e6)
 therm_phot = int(0.1e6)		# only useful for mctherm step (if)
-Tdust_ramses = False
+Tdust_ramses = True
 scattering_mode = 5
 
 pipe = Pipeline()
@@ -83,77 +83,78 @@ cfg.sim.arb_dtogas = [0.01]		# ratios for each dust species (only used if multi-
 
 ### Step 2: Extract subboxes (around each sink)
 
-## RADMC-3D format
-pipe.convert_subboxes(				# this must be run when hole_au is changed
-	which_rad="radmc", 
-	box_half_width_au= box_fov.max()/2,
-	sink_indices= [id-1],
-	isolation_radius_au= 200,     	# skip sinks closer than 200 AU to a neighbour
-	min_cells= 1000,              	# select boxes with a minimum of cell numbers.
-	hole_au= cfg.sim.size_hole_au,	# dig hole around sink (this replaces the value set in the Simulation parameters)
-)
+# ## RADMC-3D format
+# pipe.convert_subboxes(				# this must be run when hole_au is changed
+# 	which_rad="radmc", 
+# 	box_half_width_au= box_fov.max()/2,
+# 	sink_indices= [id-1],
+# 	isolation_radius_au= 200,     	# skip sinks closer than 200 AU to a neighbour
+# 	min_cells= 1000,              	# select boxes with a minimum of cell numbers.
+# 	hole_au= cfg.sim.size_hole_au,	# dig hole around sink (this replaces the value set in the Simulation parameters)
+# )
 
-## Step 5
-Tung_opacity = lv.comp_dir + 'dustkapscatmat_optool.inp'		# 'dustkappa_diana.inp' , 'dustkapscatmat_optool.inp'
+# ## Step 5
+# Tung_opacity = lv.comp_dir + 'dustkapscatmat_optool.inp'		# 'dustkappa_diana.inp' , 'dustkapscatmat_optool.inp'
 
-pipe.prepare_radmc3d_inputs( 
-	subbox= True, 
-	dustkappa_files = Tung_opacity,		# dust opacity file in RADMC-3D format
-	nphot= therm_phot, 		# thermal 
-	nphot_scat= scat_phot,	# scattering	
-	n_wavelengths=50, 		# 200 default 
-	wave_min=0.1, 			# [µm] (match the dustkappa range)
-	wave_max=30e3, 			# [µm]
-	scattering_mode=scattering_mode,  	# 0: no scattering, 1: isotropic, 2: anisotropic, 5: full scattering (with polarisation)
-	scattering_mode_max=5,
-	# modified_random_walk=True,	# BUG
-	setthreads=lv.nThreads,
-)
+# pipe.prepare_radmc3d_inputs( 
+# 	subbox= True, 
+# 	dustkappa_files = Tung_opacity,		# dust opacity file in RADMC-3D format
+# 	nphot= therm_phot, 		# thermal 
+# 	nphot_scat= scat_phot,	# scattering	
+# 	n_wavelengths=50, 		# 200 default 
+# 	wave_min=0.1, 			# [µm] (match the dustkappa range)
+# 	wave_max=30e3, 			# [µm]
+# 	scattering_mode=scattering_mode,  	# 0: no scattering, 1: isotropic, 2: anisotropic, 5: full scattering (with polarisation)
+# 	scattering_mode_max=5,
+# 	# modified_random_walk=True,	# BUG
+# 	setthreads=lv.nThreads,
+# )
 
 # pipe.run_radmc3d_mctherm( subbox=f'sink_{id :04d}' )		# can be skipped if Tdust_ramses = True
 
 
 ## Step 8: IMAGE RENDERING
-#from comparison import compare_images
 T_flag = 'rT' if Tdust_ramses else 'mcT'
-sc_flag = f'sc{scattering_mode}'
+sc_flag = f'sc{scattering_mode}'	# 'hole1au'
 
-# n = 1
-# for i in range(len(wles_obs)):	
-# 	for v in range(len(views)):
+n = 1
+for i in range(len(wles_obs)):	
+	for v in range(len(views)):
 
-# 		im_dirs = pipe.render_radmc3d( "image",
-# 			npix= int(npixs[i] +n),				# +1 to make it odd and centre the source on one pixel (then cut to even size)
-# 			wavelengths_mm= [wles_obs[i]],
-# 			views= [views[v]], 
-# 			fov_au= box_fov[i] + n*pixscale[i],   # [au], fov diameter
-# 			label= f'{wles_obs[i] :1.0f}mm', 	# simple lambda label like "1mm"
-# 			subbox=[ f'sink_{id :04d}'], 
-# 			secondorder=True,					# second order raytracing for smoother image rendering
-# 			)
+		im_dirs = pipe.render_radmc3d( "image",
+			npix= int(npixs[i] +n),				# +1 to make it odd and centre the source on one pixel (then cut to even size)
+			wavelengths_mm= [wles_obs[i]],
+			views= [views[v]], 
+			fov_au= box_fov[i] + n* pixscale[i],   # [au], fov diameter
+			label= f'{wles_obs[i] :1.0f}mm', 	# simple lambda label like "1mm"
+			subbox=[ f'sink_{id :04d}'], 
+			secondorder=True,					# second order raytracing for smoother image rendering
+			)
 
-# 		radmc_out_path = cfg.dir.pipeline_output + f'radmc3d/images/subboxes/sink_{id :04d}/{wles_obs[i] :1.0f}mm/{views[v]}/image.out'
-# 		fits_path =  os.path.dirname(radmc_out_path) + f'/d{id}_{T_flag}-{sc_flag}.fits'
-# 		image_to_fits( image_path=radmc_out_path, distance_pc=140, fits_path=fits_path, coord="03h10m05s -10d05m30s", overwrite=True)		# convert the RADMC-3D ASCII image to a FITS image
+		radmc_out_path = cfg.dir.pipeline_output + f'radmc3d/images/subboxes/sink_{id :04d}/{wles_obs[i] :1.0f}mm/{views[v]}/image.out'
+		fits_path =  os.path.dirname(radmc_out_path) + f'/d{id}_{T_flag}-{sc_flag}.fits'
+		image_to_fits( image_path=radmc_out_path, distance_pc=140, fits_path=fits_path, coord="03h10m05s -10d05m30s", overwrite=True)		# convert the RADMC-3D ASCII image to a FITS image
 
-# 		# compare_images_Tung( new_fits=fits_path, old_fits=None, id=id, wle=wles_obs[i], view=views[v], margin=80 )
-# 		#plt.close()
+		from comparison import compare_images_Tung, intensity_plot
+		intensity_plot( img_fits=fits_path, ptitle=f'd{id}_{views[v]}_{wles_obs[i] :1.0f}mm_2ndorder', savedir=cfg.dir.pipeline_output + f'figures/', margin=120 )
+		# compare_images_Tung( new_fits=fits_path, old_fits=None, id=id, wle=wles_obs[i], view=views[v], margin=50 )
+		
 
 
-# for SED calculation (optional)
-product = "image"		# or "image" or "spectrum", "sed"
-view = "yz"
-label = f'hole1au_{T_flag}'
+# # for SED calculation (optional)
+# product = "spectrum"		# or "image" or "spectrum", "sed"
+# view = "yz"
+# label = f'hole1au_{T_flag}'
 
-sed_dirs = pipe.render_radmc3d( product,
-	npix= 1000,				# default 100
-	wavelengths_mm= [ 0.9, 1.3, 3.0, 7.0],		# [mm]
-	views= [view], 
-	fov_au= 500,   # [au], fov diameter
-	label=label, 	# simple lambda label like "1mm"
-	subbox=[ f'sink_{id :04d}'], 
-	secondorder=True,					# second order raytracing for smoother image rendering
-	)
+# sed_dirs = pipe.render_radmc3d( product,
+# 	npix= 1000,				# default 100
+# 	wavelengths_mm= [ 0.9, 1.3, 3.0, 7.0],		# [mm]
+# 	views= [view], 
+# 	fov_au= 500,   # [au], fov diameter
+# 	label=label, 	# simple lambda label like "1mm"
+# 	subbox=[ f'sink_{id :04d}'], 
+# 	secondorder=True,					# second order raytracing for smoother image rendering
+# 	)
 
 
 # radmc_out_path = cfg.dir.pipeline_output + f'radmc3d/spectra/subboxes/sink_{id :04d}/{label}/{view}/spectrum.out'
